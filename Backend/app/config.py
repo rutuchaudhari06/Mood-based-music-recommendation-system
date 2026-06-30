@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     model_path: str = "ml/emotion_model.pkl"
     vectorizer_path: str = "ml/tfidf_vectorizer.pkl"
 
+    # Spotify API credentials
+    spotify_client_id: str = ""
+    spotify_client_secret: str = ""
+
 
 settings = Settings()
 

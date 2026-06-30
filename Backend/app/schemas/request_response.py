@@ -25,6 +25,11 @@ class SongRecommendation(BaseModel):
     moodTag: Optional[str] = None
     albumCover: Optional[str] = None
     feedback: Optional[str] = None
+    spotify_url: Optional[str] = None
+    preview_url: Optional[str] = None
+    spotify_track_id: Optional[str] = None
+    duration_ms: Optional[int] = None
+    album: Optional[str] = None
 
     class Config:
         from_attributes = True

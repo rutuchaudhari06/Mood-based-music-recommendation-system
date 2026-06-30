@@ -9,7 +9,8 @@ function Recommendations() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const { songs = [], moodText = '', detectedMood = null } = location.state ?? {}
+  const { songs = [], moodText = '', detectedMood = null, predictedVibe = null } = location.state ?? {}
+
 
   // Empty state — user landed here without going through Home
   if (!location.state) {
@@ -85,19 +86,33 @@ function Recommendations() {
             Curated for your mood
           </h1>
 
-          {detectedMood && (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="mood-chip">
-                <span aria-hidden="true">{detectedMood.emoji}</span>
-                {detectedMood.label}
-              </span>
-              {moodText && (
-                <p className="max-w-lg truncate text-sm italic text-text-muted">
-                  &ldquo;{moodText}&rdquo;
-                </p>
-              )}
-            </div>
-          )}
+          {(predictedVibe || detectedMood) && (
+  <div className="mt-4 flex flex-wrap items-center gap-3">
+    <span className="mood-chip">
+      {predictedVibe ? (
+        // Backend vibe — format "romantic_yearning" → "Romantic Yearning"
+        <>
+          <span aria-hidden="true">🎯</span>
+          {predictedVibe
+            .split('_')
+            .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' ')}
+        </>
+      ) : (
+        // Frontend fallback
+        <>
+          <span aria-hidden="true">{detectedMood.emoji}</span>
+          {detectedMood.label}
+        </>
+      )}
+    </span>
+    {moodText && (
+      <p className="max-w-lg truncate text-sm italic text-text-muted">
+        &ldquo;{moodText}&rdquo;
+      </p>
+    )}
+  </div>
+)}
 
           <p className="mt-3 text-sm text-text-muted">
             {songs.length} track{songs.length !== 1 ? 's' : ''} picked for you

@@ -4,7 +4,6 @@ from app.services.emotion_service import emotion_service
 from app.services.ranking_service import ranking_service
 from typing import List, Tuple
 
-# Mapping of categories and vibes to search query strings
 CATEGORY_VIBE_QUERIES = {
     "Anime": {
         "romantic_yearning": "anime love romance your name sweet spark",
@@ -143,18 +142,17 @@ CATEGORY_VIBE_QUERIES = {
     }
 }
 
+# Hard cap: never show more than this many songs total
+MAX_RECOMMENDATIONS = 20
+# Per category fetch limit before ranking (fetch more than max to allow dedup loss)
+FETCH_PER_CATEGORY = 30
+
 
 class RecommendationService:
     def predict_vibe(self, text: str) -> Tuple[str, float]:
-        """
-        Predicts the emotional vibe and confidence from input text using the ML model.
-        """
         return emotion_service.predict_vibe(text)
 
     def build_search_queries(self, vibe: str, categories: List[str]) -> List[str]:
-        """
-        Generates search queries based on categories and predicted vibe.
-        """
         queries = []
         for category in categories:
             cat_queries = CATEGORY_VIBE_QUERIES.get(category)
@@ -170,21 +168,44 @@ class RecommendationService:
         db: Session,
         queries: List[str],
         categories: List[str],
-        vibe: str
+        vibe: str,
     ) -> List[Song]:
         """
-        Retrieves candidate songs from the database for the selected categories.
-        If a category does not have songs matching the predicted vibe, it falls back
-        to all songs in that category (generic category matching).
+        Fetches candidate songs per category, strictly filtered by category tag.
+        Falls back to top-popularity songs in that category if no vibe match exists.
+        Deduplicates by song ID at fetch time.
         """
         candidates = []
+        seen_ids = set()
+
         for category in categories:
-            # Query category + vibe
-            songs = db.query(Song).filter(Song.category == category, Song.vibe == vibe).all()
+            # Primary query: exact category + vibe match, sorted by popularity
+            songs = (
+                db.query(Song)
+                .filter(
+                    Song.category == category,
+                    Song.vibe == vibe
+                )
+                .order_by(Song.popularity_score.desc())
+                .limit(FETCH_PER_CATEGORY)
+                .all()
+            )
+
             if not songs:
-                # Fallback: Query category
-                songs = db.query(Song).filter(Song.category == category).all()
-            candidates.extend(songs)
+                # Fallback: category only — still popularity-sorted so we get best songs
+                songs = (
+                    db.query(Song)
+                    .filter(Song.category == category)
+                    .order_by(Song.popularity_score.desc())
+                    .limit(FETCH_PER_CATEGORY)
+                    .all()
+                )
+
+            for song in songs:
+                if song.id not in seen_ids:
+                    seen_ids.add(song.id)
+                    candidates.append(song)
+
         return candidates
 
     def rank_results(
@@ -193,10 +214,33 @@ class RecommendationService:
         songs: List[Song],
         user_id: int
     ) -> List[dict]:
-        """
-        Ranks candidate songs using the independent ranking service.
-        """
         return ranking_service.rank_songs(db=db, songs=songs, user_id=user_id)
+
+    def deduplicate(self, ranked_songs: List[dict]) -> List[dict]:
+        """
+        Removes duplicate songs by normalizing title + primary artist.
+        Catches remixes, editions, and featured-artist variants of the same song.
+        Example: "Blinding Lights (Remix)" and "Blinding Lights" collapse to one.
+        """
+        seen = set()
+        deduped = []
+
+        for song in ranked_songs:
+            # Normalize title: strip anything in brackets/parentheses (remix, feat, version)
+            raw_title = song.get("title", "").lower()
+            clean_title = raw_title.split("(")[0].split("[")[0].strip()
+
+            # Normalize artist: take only first credited artist
+            raw_artist = song.get("artist", "").lower()
+            primary_artist = raw_artist.split(",")[0].split("feat")[0].split("&")[0].strip()
+
+            key = f"{clean_title}|{primary_artist}"
+
+            if key not in seen:
+                seen.add(key)
+                deduped.append(song)
+
+        return deduped
 
     def get_recommendations(
         self,
@@ -206,17 +250,24 @@ class RecommendationService:
         user_id: int = 1
     ) -> Tuple[str, List[dict]]:
         """
-        Coordinates the category-based recommendation pipeline:
-        1. Emotion prediction
-        2. Query building
-        3. Recommendation retrieval
-        4. Personalization ranking
+        Full pipeline:
+        1. Predict vibe from mood text
+        2. Fetch candidates per category (category-strict, popularity-sorted)
+        3. Rank by popularity + user feedback (dislikes removed, likes boosted)
+        4. Deduplicate by normalized title + artist
+        5. Cap at MAX_RECOMMENDATIONS
         """
-        vibe, _ = self.predict_vibe(moodText)
+        vibe, confidence = self.predict_vibe(moodText)
+
         queries = self.build_search_queries(vibe, categories)
         candidates = self.fetch_recommendations(db, queries, categories, vibe)
-        ranked_songs = self.rank_results(db, candidates, user_id)
-        return vibe, ranked_songs
+        ranked = self.rank_results(db, candidates, user_id)
+        deduped = self.deduplicate(ranked)
+
+        # Final hard cap — take the highest-scored songs up to the limit
+        final = deduped[:MAX_RECOMMENDATIONS]
+
+        return vibe, final
 
 
 recommendation_service = RecommendationService()

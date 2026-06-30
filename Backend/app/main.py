@@ -5,13 +5,14 @@ from contextlib import asynccontextmanager
 from app.config import settings
 from app.routers import health
 from app.routes import predict, recommend, feedback
-from app.database.db import engine, Base
+from app.database.db import engine, Base, migrate_database
 from app.services.emotion_service import emotion_service
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Create tables and load ML models once
+    migrate_database()
     Base.metadata.create_all(bind=engine)
     emotion_service.load_models()
     yield

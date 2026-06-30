@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { submitFeedback } from '../api/musicApi'
 
-/**
- * SongCard — reusable card displaying a single recommended track.
- * Shows metadata, mood tag, album cover placeholder, and a visual play button.
- */
-
-/** @typedef {{ id: number, title: string, artist: string, category: string, moodTag: string, albumCover?: string, feedback?: string }} Song */
+// Convert DB vibe keys like "heartbreak_healing" → "Heartbreak Healing"
+function formatMoodTag(tag) {
+  if (!tag) return null
+  return tag
+    .split('_')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
 
 function PlayIcon() {
   return (
@@ -35,11 +37,8 @@ function MusicNoteIcon() {
   )
 }
 
-/**
- * @param {{ song: Song }} props
- */
 function SongCard({ song }) {
-  const { id, title, artist, category, moodTag, albumCover } = song
+  const { id, title, artist, category, moodTag, albumCover, spotify_url } = song
 
   const [feedback, setFeedback] = useState(() => {
     const cached = localStorage.getItem(`music-rec-feedback-${id}`)
@@ -69,9 +68,18 @@ function SongCard({ song }) {
     }
   }
 
+  // Use actual Spotify URL from DB, fall back to search only if missing
+  const spotifyHref = spotify_url
+    ? spotify_url
+    : `https://open.spotify.com/search/${encodeURIComponent(`${artist} ${title}`)}`
+
+  const formattedMood = formatMoodTag(moodTag)
+
   return (
-    <article className={`song-card ${feedback === 'like' ? 'song-card--liked' : ''} ${feedback === 'dislike' ? 'song-card--disliked' : ''}`}>
-      {/* Album cover — image URL or gradient placeholder */}
+    <article
+      className={`song-card ${feedback === 'like' ? 'song-card--liked' : ''} ${feedback === 'dislike' ? 'song-card--disliked' : ''}`}
+    >
+      {/* Album cover */}
       <div className="song-card__cover">
         {albumCover ? (
           <img
@@ -82,8 +90,6 @@ function SongCard({ song }) {
         ) : (
           <MusicNoteIcon />
         )}
-
-        {/* Visual-only play button */}
         <button
           type="button"
           className="song-card__play-btn"
@@ -100,8 +106,9 @@ function SongCard({ song }) {
             <h3 className="truncate text-base font-semibold text-white">{title}</h3>
             <p className="mt-0.5 truncate text-sm text-text-muted">{artist}</p>
           </div>
-          <a
-            href={`https://open.spotify.com/search/${encodeURIComponent(`${artist} ${title}`)}`}
+          
+            <a
+            href={spotifyHref}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1 rounded-lg bg-[#1DB954]/10 hover:bg-[#1DB954]/20 border border-[#1DB954]/30 px-2.5 py-1 text-xs font-semibold text-[#1DB954] transition-all hover:scale-105 duration-200"
@@ -113,11 +120,15 @@ function SongCard({ song }) {
 
         <div className="mt-3 flex flex-wrap gap-1.5">
           <span className="tag-badge">{category}</span>
-          {moodTag && <span className="tag-badge tag-badge--cyan">{moodTag}</span>}
+          {/* Only show moodTag if it's different from what the user would expect —
+              or remove this line entirely if you don't want per-song mood tags */}
+          {formattedMood && (
+            <span className="tag-badge tag-badge--cyan">{formattedMood}</span>
+          )}
         </div>
       </div>
 
-      {/* Personalization feedback section */}
+      {/* Feedback */}
       <div className="song-card__feedback">
         <p className="song-card__feedback-title">
           {feedback === null ? 'Personalize recommendations' : 'Personalization tuning'}

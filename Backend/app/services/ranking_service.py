@@ -13,40 +13,52 @@ class RankingService:
         """
         Ranks candidate songs based on popularity_score and user feedback history.
         - Boosts liked songs (+50 score).
-        - Demotes disliked songs (-100 score).
+        - Removes disliked songs entirely from results.
         - Sorts descending by final score.
         """
         if not songs:
             return []
 
-        # Get all feedback for this user
-        user_feedback = db.query(UserFeedback).filter(UserFeedback.user_id == user_id).all()
+        # Get all feedback for this user in one query
+        user_feedback = (
+            db.query(UserFeedback)
+            .filter(UserFeedback.user_id == user_id)
+            .all()
+        )
         feedback_map = {f.song_id: f.action for f in user_feedback}
 
         ranked_songs = []
         for song in songs:
-            # Base score is the popularity score
+            action = feedback_map.get(song.id)
+
+            # Hard remove disliked songs — don't show them at all
+            if action == "dislike":
+                continue
+
+            # Base score from Spotify popularity (0-100 scale)
             score = float(song.popularity_score)
 
-            # Apply feedback adjustments
-            action = feedback_map.get(song.id)
+            # Boost liked songs so they appear at the top
             if action == "like":
                 score += 50.0
-            elif action == "dislike":
-                score -= 100.0
 
             ranked_songs.append({
                 "id": song.id,
-                "title": song.title,
+                "title": song.title,          # key is "title" not "name"
                 "artist": song.artist,
                 "category": song.category,
                 "score": round(score, 1),
                 "moodTag": song.vibe,
-                "albumCover": None,  # Placeholder for album cover
-                "feedback": action
+                "albumCover": song.album_art,
+                "feedback": action,            # None, "like"
+                "spotify_url": song.spotify_url,
+                "preview_url": song.preview_url,
+                "spotify_track_id": song.spotify_track_id,
+                "duration_ms": song.duration_ms,
+                "album": song.album
             })
 
-        # Sort songs by score in descending order
+        # Sort by score descending
         ranked_songs.sort(key=lambda x: x["score"], reverse=True)
         return ranked_songs
 

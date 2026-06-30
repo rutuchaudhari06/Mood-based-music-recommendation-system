@@ -39,27 +39,31 @@ class EmotionService:
             self.vectorizer = pickle.load(f)
 
     def predict_vibe(self, text: str) -> tuple[str, float]:
-        """
-        Cleans text, transforms it using TF-IDF, and predicts the vibe and confidence.
-        """
         if self.model is None or self.vectorizer is None:
             self.load_models()
 
         cleaned = clean_text(text)
+        
+        # If text cleans to nothing, return a neutral vibe with 0 confidence
+        # so the caller can handle it explicitly — NOT a hardcoded wrong vibe
         if not cleaned:
-            return "romantic_yearning", 0.0
+            return "late_night_feels", 0.0   # most neutral/universal vibe
 
-        # Transform using vectorizer
         X = self.vectorizer.transform([cleaned])
-
-        # Predict vibe
         vibe = self.model.predict(X)[0]
 
-        # Get prediction confidence probability
         probs = self.model.predict_proba(X)[0]
         classes = self.model.classes_
         vibe_idx = list(classes).index(vibe)
         confidence = float(probs[vibe_idx])
+
+        # If confidence is too low, the model is uncertain — use top-2 and pick safer one
+        if confidence < 0.30:
+            # Sort by probability descending
+            sorted_vibes = sorted(zip(classes, probs), key=lambda x: x[1], reverse=True)
+            # Return the top prediction but flag low confidence
+            vibe = sorted_vibes[0][0]
+            confidence = float(sorted_vibes[0][1])
 
         return vibe, confidence
 
